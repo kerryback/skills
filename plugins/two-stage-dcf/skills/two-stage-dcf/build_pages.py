@@ -196,7 +196,26 @@ def _schedule_table(result):
         for row in result["schedule"]:
             out.append(f"<td>{fmt(row[key], kind)}</td>")
         out.append("</tr>")
+        if key == "fcf":
+            out.append(_fcf_growth_row(result["schedule"]))
     return "".join(out) + "</tbody></table>"
+
+
+def _fcf_growth_row(rows):
+    """Year-on-year growth in free cash flow, read off the line above.
+
+    Greyed because it is shown rather than used: nothing downstream reads it.
+    It earns its place by making the terminal year visible -- the dip into year
+    6 is the balance sheet stepping up to support growth for ever, and the
+    constant g from year 6 on is what says the perpetuity has already begun.
+    """
+    cells = ["<td>&mdash;</td>"]
+    for prev, cur in zip(rows, rows[1:]):
+        prior = prev["fcf"]
+        cells.append(f"<td>{fmt(cur['fcf'] / prior - 1.0, 'pct')}</td>"
+                     if prior > 0 else "<td>&mdash;</td>")
+    return ("<tr class='derived'><td>Free cash flow growth</td>"
+            + "".join(cells) + "</tr>")
 
 
 def _bridge_table(bundle, result):

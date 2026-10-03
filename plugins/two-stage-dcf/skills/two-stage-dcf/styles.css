@@ -83,6 +83,7 @@
   td.hist { color: var(--muted); background: var(--panel); }
   td.fc { color: var(--ink); }
   tr.total td { border-top: 2px solid var(--rule); border-bottom: none; font-weight: 700; }
+  tr.derived td { color: var(--muted); }
   td.sens { background: var(--panel); }
   td.sens.here { background: var(--accent-soft); color: var(--accent); font-weight: 700; }
   td.wrap { white-space: normal; text-align: left; font-family: var(--sans); font-size: .8rem; }
