@@ -13,12 +13,16 @@ description: >-
   Classifies every reported balance-sheet line and gets that approved before
   forecasting, computes the historical ratios with a script, reads the MD&A,
   risk factors, transcripts and press releases for evidence on each driver,
-  suggests assumptions and explains how to choose each one, then writes two HTML
-  pages -- the argument and the answer -- and waits for the user to say which
-  numbers to change. Point it at a folder of statements and filings, or name the
-  files. When the assumptions are settled it delivers an Excel workbook with
-  live formulas plus sensitivity and driver-ranking sheets. Expects the
-  statements and text to be staged in a folder already — it fetches nothing.
+  suggests assumptions and explains how to choose each one, then writes one
+  HTML page with four tabs -- Line items, Forecasts (the evidence), an editable
+  Baseline grid, and DCF, which revalues in the browser as the Baseline is
+  edited -- and
+  waits for the user to settle the numbers. Give it a ticker and it fetches the
+  inputs itself -- the statements and 10-Ks from SEC EDGAR, the earnings press
+  releases from 8-K filings, and the call transcripts from the Motley Fool -- or
+  point it at a folder that already holds them. When the assumptions are
+  settled it also delivers an Excel workbook with live formulas plus
+  sensitivity and driver-ranking sheets.
 ---
 
 # Two-stage enterprise valuation
@@ -36,21 +40,25 @@ message, or in an ad-hoc script, stop — that number will disagree with the
 artifacts and you will not know which is wrong.
 
 Historical ratios come from `dcf_history.py`, not from reading figures off a
-page. Forecast figures come from `dcf_engine.py`. There is no third source.
+page. Forecast figures come from `dcf_engine.py`. The page's in-browser
+calculator, `page.js`, is a port of the engine held to it by tests; it exists so
+the reader can try numbers, not so you can read answers off it.
 
 ## Before you start
 
-Everything is staged; this skill fetches nothing. Read `reference/staging.md`
-for the folder layout. If the statements are missing, say exactly what is
-missing and stop — do not go looking for it on the web, and do not invent it.
+The inputs come one of two ways: `dcf_fetch.py` fetches them for a ticker, or
+the user points you at a folder that already holds them.
+`reference/staging.md` has the folder layout and what each fetch source covers.
+Get inputs only through `dcf_fetch.py` or from the user, never by ad-hoc web
+searching, and never invent a missing input.
 
-The scripts need `pandas` and `openpyxl`. Run them with whatever Python the
-project uses.
+The scripts need `pandas` and `openpyxl`, and fetching also needs `requests`
+and `beautifulsoup4`. Run them with whatever Python the project uses.
 
 ## The shape of a run
 
 Six steps, in order. Three of them stop and wait, and the fourth stop is the
-long one: you build the two pages and then go round the loop with the user until
+long one: you build the page and then go round the loop with the user until
 they are satisfied. Do not run ahead of a gate -- the whole value of this skill
 is that the judgement calls get made by someone who knows the company.
 
@@ -63,9 +71,30 @@ is that the judgement calls get made by someone who knows the company.
                                     deliver the workbook
 ```
 
-### Phase 0 — inventory
+### Phase 0 — inputs
 
-The user points you at a folder, or names the files. Both work:
+If the user gives a ticker and no folder, or a folder with no statements in it,
+fetch:
+
+```bash
+python dcf_fetch.py JBSS ~/data/jbss --contact "Jane Doe jane@school.edu"
+```
+
+EDGAR requires every client to identify itself with a name and an email
+address. Use `SEC_USER_AGENT` if it is set; otherwise ask the user for theirs
+once and pass it as `--contact`. Do not make one up.
+
+This writes the statements workbook (`<ticker>_financials_10k.xlsx`, three
+sheets built from the last five 10-Ks, each year from the most recent 10-K that
+reports it), the 10-K documents, the earnings press releases and the call
+transcripts. It takes a minute or two. Read out the check rows it reports as
+failing, if any: a statement that does not foot is a problem in the inputs, and
+it is better found now than at the classification gate. Transcript coverage is
+uneven -- the archive misses quarters, more often for small companies -- so say
+which quarters came back rather than implying the set is complete.
+
+Either way, take inventory. The user can also point you at a folder, or name
+the files:
 
 ```bash
 python dcf_inputs.py ~/data/jbss
@@ -80,10 +109,10 @@ print(describe(inventory(financials="jbss.xlsx",
 Report what was found and what was not. Then load the statements and say which
 fiscal years each covers and how many line items.
 
-If there are no statements, stop and say what you need. Do not go looking on the
-web — this skill fetches nothing. If there is no text, carry on and say that the
-forecast will rest on history alone; that belongs on the assumptions page, not
-buried in the conversation.
+If there are still no statements -- the fetch failed, or the company does not
+file with the SEC -- stop and say what you need. If there is no text, carry on
+and say that the forecast will rest on history alone; that belongs on the
+Forecasts tab, not buried in the conversation.
 
 ### Phase 1 — classify (gate)
 
@@ -155,10 +184,10 @@ enough to be worth the twenty seconds: on JBSS the sales-to-PP&E turnover is the
 most conspicuous thing on the balance sheet and moves the answer about a seventh
 as much as sales growth does.
 
-The ranking goes onto the assumptions page as its own section, as a share of
-value rather than a level, and each driver's own span appears beside its
-history. So a claim in your prose that the measured span contradicts will be
-contradicted in plain sight, on the same page.
+The ranking goes onto the DCF tab as its own section, as a share of value, and
+each driver's own span appears beside its history in its section on the
+Forecasts tab. So a claim in your prose that the measured span contradicts will
+be contradicted in plain sight, on the same page.
 
 Say what a driver governs, which is often not the same as how much it moves the
 answer. A driver with a narrow span is worth a sentence saying so, because
@@ -188,7 +217,7 @@ rate, so it carries long-run inflation as well as real growth, which is why it
 sits well above any plausible real rate and still below nominal GDP. If you
 depart from it, say what the reason was.
 
-Then build the two pages and stop.
+Then build the page and stop.
 
 ```bash
 python serve.py .                     # once, in another shell
@@ -196,24 +225,45 @@ python dcf_assumptions.py bundle.json assumptions.csv
 python build_pages.py bundle.json . --csv assumptions.csv --live --open
 ```
 
-`--open` puts the assumptions page in front of the user rather than leaving them
-to go and find it. Start `serve.py` first so it opens the URL that live-reloads
-rather than a `file://` path, which cannot.
+This writes one file, `<slug>.html`, with four tabs in a single row:
 
-Give the user both links and wait. The assumptions page is what they read;
-the conversation that follows is them telling you which numbers to change. Do
-not build the workbook yet — it is the finished deliverable, not a working
-document.
+- Line items: the classification table.
+- Forecasts: a section per driver -- history strip, guidance, quoted citations,
+  rationale -- plus the history notes when there are any.
+- Baseline: the suggested numbers beside five years of history, every forecast
+  cell an input, with WACC, NOL limitation, opening NOL and diluted shares
+  editable below.
+- DCF: headline values, forecast schedule, bridge, sensitivity grid, driver
+  ranking, cost of capital, and the model description. It revalues as the
+  Baseline is edited.
+
+Every figure is rendered by the engine first, so the page is right before any
+script runs. Edits persist in the reader's browser and are dropped
+automatically when a rebuild changes the suggested numbers. The Baseline tab
+also shows the current grid as `assumptions.csv` text, ready to copy.
+
+`--open` puts the page in front of the user rather than leaving them to go and
+find it. Start `serve.py` first so it opens the URL that live-reloads rather
+than a `file://` path, which cannot.
+
+Give the user the link and wait. Do not build the workbook yet -- it is the
+finished deliverable, not a working document.
 
 ### The loop
 
-Each time the user gives you numbers: edit `assumptions.csv`, rebuild with
-`--live`, and say what moved and by how much. Never hand-edit the HTML, and
-never edit the numbers inside `bundle.json` — the CSV is where numbers live.
+The user can try numbers on the Baseline tab themselves and watch the DCF tab
+move. When they want a set kept, they either tell you the numbers or paste the
+CSV from the Baseline tab. Either way: write them into `assumptions.csv`,
+rebuild with `--live`, and say what moved and by how much. A rebuild makes the
+kept numbers the new suggested column. Never hand-edit the HTML, and never edit
+the numbers inside `bundle.json` -- the CSV is where numbers live.
+
+If the user overrules a suggestion, update that driver's `rationale` in the
+bundle so the Forecasts tab says what was chosen and why, rather than arguing
+for a number nobody is using.
 
 When the user asks whether a driver is worth arguing about, the ranking on the
-assumptions page already answers it -- and if a change makes a driver matter
-more or less than it did, rebuild and say so.
+DCF tab already answers it, and it re-measures as they edit.
 
 Keep going until they say the assumptions are settled.
 
@@ -237,8 +287,8 @@ Discuss, iterate, and only move on when the user is satisfied.
 
 ### Phase 5 — deliver
 
-Only once the user says the assumptions are settled. Rebuild the pages *without*
-`--live`, so nothing you hand over carries a script, and write the workbook:
+Only once the user says the assumptions are settled. Rebuild the page
+*without* `--live`, so it carries no reload poller, and write the workbook:
 
 ```bash
 python build_pages.py bundle.json . --csv assumptions.csv
@@ -250,17 +300,18 @@ prints the path instead, which is all anyone can do; it never fails the run.
 
 Three artifacts, with different jobs.
 
-`<slug>-assumptions.html` is the argument: the suggested numbers beside the
-history that informed them, then a section per driver on how to choose it with
-the quoted evidence, plus the classification table and the cost of capital. It
-deliberately shows no valuation, so reading it does not anchor the reader to an
-answer.
-
-`<slug>-valuation.html` is the answer: the assumptions in force, the forecast,
-the bridge, the sensitivity grid and any warnings, with a link back.
+`<slug>.html` is the page: the argument on the Line items and Forecasts tabs,
+the answer on DCF, and an editable Baseline that lets anyone holding the file try their own numbers
+without you. It is self-contained -- no network references -- so it opens
+anywhere. If this session can publish an HTML page as a shareable artifact,
+publish it and give the user the link as well as the file.
 
 `assumptions.csv` holds the numbers and nothing else. It is the thing that
 changes. Everything slow-moving stays in `bundle.json`.
+
+The page and the workbook are separate deliverables. Do not link either from
+the other: the page never names the workbook, and the workbook never points at
+the page.
 
 The workbook is the deliverable. Eight sheets: Inputs, Model, Bridge,
 Sensitivity, Drivers, Historical, NOL schedule, Check. Every cell on Model,
@@ -275,7 +326,7 @@ the two or three drivers the Drivers sheet says the answer actually turns on.
 Warnings are not decoration — a negative implied capex or a non-positive
 terminal EBIT means the assumptions are describing a company that does not
 exist. If they settle on
-different assumptions, edit the bundle and rebuild both rather than hand-editing
+different assumptions, edit the CSV and rebuild both rather than hand-editing
 either artifact — and update the `rationale` to match what they chose, including
 where they overruled you.
 
@@ -284,29 +335,35 @@ where they overruled you.
 | File | What it does |
 |---|---|
 | `dcf_engine.py` | the recursion, the terminal value, the NOL, the bridge. Pure. |
-| `dcf_inputs.py` | find the staged inputs, from a folder or filenames |
+| `dcf_fetch.py` | fetch a ticker's statements, 10-Ks, press releases and transcripts |
+| `dcf_statements.py` | the statements workbook, from the 10-Ks' XBRL statement pages |
+| `dcf_inputs.py` | find the inputs, from a folder or filenames |
 | `dcf_load.py` | staged statements into a normalised dict |
 | `dcf_history.py` | the footing check, and the historical driver ratios |
 | `dcf_assumptions.py` | the numbers, to and from `assumptions.csv` |
-| `build_pages.py` | the assumptions page and the valuation page |
+| `build_pages.py` | the tabbed page, `<slug>.html` |
 | `build_workbook.py` | the Excel workbook with live formulas |
 | `serve.py` | a no-cache static server for the watch loop |
 | `dcf_open.py` | hand a built artifact to the browser or to Excel |
-| `page_assumptions.html`, `page_valuation.html`, `styles.css` | their shells |
+| `page.html`, `styles.css` | the page's shell and styles |
+| `page.js` | the page's tabs, editable Baseline, and in-browser port of the engine |
 | `reference/model.md` | the arithmetic and the bundle schema |
 | `reference/classification.md` | the buckets, and the cases that are genuinely hard |
-| `reference/staging.md` | the folder layout expected |
+| `reference/staging.md` | the folder layout, and what each fetch source covers |
 | `reference/reading-text.md` | what to look for in the filings, driver by driver |
 
 ## Why the workbook checks itself
 
-The recursion exists twice: in Python, and in the workbook's Excel formulas. The
-HTML is not a third — it carries no script and renders numbers the engine
-already computed, so it cannot drift.
+The recursion exists three times: in Python, in the workbook's Excel formulas,
+and in `page.js`. Each copy is held to the Python engine.
 
-The workbook therefore carries the Python engine's base-case figures on a Check
-sheet, beside formulas that resolve to FAIL and turn red. If you ever see a
-FAIL, the numbers in that workbook are not to be trusted — say so plainly rather
-than working around it.
+The workbook carries the engine's base-case figures on a Check sheet, beside
+formulas that resolve to FAIL and turn red. The page carries the engine's
+figures in its data block and re-values the suggested numbers on load; if the
+two disagree it puts a warning at the top of the DCF tab. If you ever see
+either, the numbers are not to be trusted -- say so plainly rather than working
+around it.
 
-Run `python -m pytest tests/` after changing either implementation.
+`tests/test_page_js.py` runs `page.js` under node against `run_model` --
+schedule, bridge, warnings, sensitivity and ranking. Run `python -m pytest
+tests/` after changing any of the three.

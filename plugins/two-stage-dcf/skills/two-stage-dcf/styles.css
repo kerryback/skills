@@ -136,3 +136,43 @@ td.bar span {
   display: block; height: .55rem; border-radius: 2px;
   background: var(--accent); opacity: .75;
 }
+
+/* Tabs: Line items, Forecasts, Baseline, DCF. */
+nav.tabs { display: flex; flex-wrap: wrap; gap: .25rem; border-bottom: 1px solid var(--rule); margin: 0 0 1.4rem; }
+nav.tabs button {
+  font-family: var(--sans); font-size: .9rem; background: none; border: 0;
+  border-bottom: 3px solid transparent; color: var(--muted); padding: .55rem .9rem;
+  cursor: pointer; margin-bottom: -1px;
+}
+nav.tabs button[aria-selected="true"] { color: var(--accent); border-bottom-color: var(--accent); }
+nav.tabs button:hover { color: var(--ink); }
+[role="tabpanel"][hidden] { display: none; }
+[role="tabpanel"] > h2:first-child { margin-top: .4rem; }
+.scroller.spaced { margin-top: .8rem; }
+
+/* The editable Baseline grid. */
+td.fc input, .rates input {
+  width: 4.4rem; font: inherit; font-family: var(--mono); text-align: right;
+  color: var(--ink); background: var(--ground); border: 1px solid var(--rule);
+  border-radius: 3px; padding: .12rem .3rem;
+}
+.rates input { width: 5.2rem; }
+td.fc input:focus, .rates input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+input.edited { background: var(--accent-soft); border-color: var(--accent); }
+input.bad { background: var(--flag-soft); border-color: var(--flag); }
+.u { color: var(--muted); font-size: .75rem; margin-left: .15rem; }
+.readout {
+  display: flex; flex-wrap: wrap; gap: .8rem; align-items: center; justify-content: space-between;
+  background: var(--accent-soft); border-left: 3px solid var(--accent);
+  padding: .7rem .9rem; font-family: var(--sans); font-size: .9rem; margin: 1.1rem 0 0;
+}
+.readout b { font-family: var(--mono); color: var(--accent); }
+.readout button, details.csv button {
+  font-family: var(--sans); font-size: .82rem; color: var(--accent); background: var(--ground);
+  border: 1px solid var(--accent); border-radius: 4px; padding: .3rem .7rem; cursor: pointer;
+}
+details.csv textarea {
+  display: block; width: 100%; margin: .5rem 0; font-family: var(--mono); font-size: .78rem;
+  color: var(--ink); background: var(--panel); border: 1px solid var(--rule); border-radius: 4px; padding: .5rem;
+}
+.warnings:empty { display: none; }

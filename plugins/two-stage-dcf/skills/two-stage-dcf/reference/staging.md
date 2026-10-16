@@ -1,8 +1,33 @@
-# What this skill expects to find
+# Where the inputs come from
 
-It fetches nothing. Point it at a folder that already holds the statements and,
-ideally, the text, or name the files directly. If the statements are missing, it
-says so and stops rather than going to look.
+Either the skill fetches them for a ticker, or you point it at a folder that
+already holds them, or you name the files directly.
+
+## Fetching
+
+```bash
+python dcf_fetch.py JBSS ~/data/jbss --contact "Jane Doe jane@school.edu"
+```
+
+| What | Source | Notes |
+|---|---|---|
+| `<ticker>_financials_10k.xlsx` | SEC EDGAR, the XBRL statement pages (`R` files) of the last five 10-Ks | Each year from the most recent 10-K that reports it, so restated. $ thousands. Footing checks at the foot of each sheet; failures are printed. |
+| `10k/` | SEC EDGAR, the 10-K documents | For the MD&A, risk factors and footnotes. |
+| `press_releases/` | SEC EDGAR, Exhibit 99.1 of each 8-K with item 2.02 | `.htm` as filed and `.txt` for reading. Back three years before the oldest 10-K. |
+| `transcripts/` | The Motley Fool transcript archive, found through the quote page and monthly sitemaps; plus any transcript a company filed with an 8-K | Coverage is uneven, worst for small companies and 2023-2025. Copyrighted: fine for coursework, not for redistribution. |
+
+EDGAR requires a User-Agent with a name and an email address: `--contact`, or
+the `SEC_USER_AGENT` environment variable. Fiscal quarters in file names come
+from EDGAR's fiscal-year-end date and the filing or call date, so a release and
+its call share a label; the fiscal year is named for the calendar year it ends
+in. Re-running skips what is already there. Raw statement pages are cached in
+`.edgar/` inside the folder.
+
+Not every company can be fetched: one that does not file with the SEC has no
+10-Ks, and a foreign private issuer files a 20-F, which this does not read.
+Then stage the statements by hand in the layout below.
+
+## A folder you already have
 
 ```bash
 python dcf_inputs.py ~/data/jbss

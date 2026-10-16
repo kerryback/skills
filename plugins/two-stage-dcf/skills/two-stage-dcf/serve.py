@@ -11,9 +11,9 @@ Then rebuild whenever the numbers change:
 
     python build_pages.py bundle.json ./out --csv assumptions.csv --live
 
-The ``--live`` pages poll this server once a second and reload when the file
-they are looking at actually changes. Pages built without ``--live`` carry no
-script at all, which is what you send someone.
+The ``--live`` page polls this server once a second and reloads when the file
+actually changes. A page built without ``--live`` has no poller, which is what
+you send someone.
 
 One thing to expect: browsers throttle timers in a tab you are not looking at,
 so a backgrounded page can take a while to notice. It catches up the moment you

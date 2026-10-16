@@ -296,18 +296,17 @@ def test_all_three_artifacts_build(statements, tmp_path):
     from dcf_assumptions import apply_assumptions_csv, write_assumptions_csv
 
     bundle = acdc_bundle(statements)
-    assumptions, valuation = build_pages(bundle, str(tmp_path), slug="acdc")
+    page = build_pages(bundle, str(tmp_path), slug="acdc")
     xlsx = tmp_path / "acdc-dcf.xlsx"
     build_workbook(bundle, str(xlsx))
     csv_path = write_assumptions_csv(bundle, tmp_path / "assumptions.csv")
 
     assert xlsx.exists()
-    for path in (assumptions, valuation):
-        text = open(path, encoding="utf-8").read()
-        assert "http://" not in text and "https://" not in text
-        assert "<script" not in text.lower()
-        assert "ProFrac" in text
-    assert "Tax receivable agreement liability" in open(assumptions).read()
+    text = open(page, encoding="utf-8").read()
+    assert "http://" not in text and "https://" not in text
+    assert ".xlsx" not in text
+    assert "ProFrac" in text
+    assert "Tax receivable agreement liability" in text
 
     # The CSV is authoritative for the numbers once written, and stable: apply
     # it, write it again, and nothing moves.

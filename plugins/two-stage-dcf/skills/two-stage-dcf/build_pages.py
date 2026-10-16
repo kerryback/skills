@@ -1,24 +1,26 @@
-"""Write the two pages: how to choose the assumptions, and what they are worth.
+"""Write the valuation page: one file, four tabs.
 
-They are separate documents on purpose. The assumptions page is an argument --
-each driver's history, what makes it move, what would make you choose
-differently, and the quoted evidence -- and it shows no valuation at all, so
-that reading it does not anchor you to an answer. The valuation page is the
-answer, with a link back.
+Line items is the classification. Forecasts is a section per driver on how to
+choose it, with the quoted evidence. Baseline is the grid of suggested numbers
+beside the history, every cell editable. DCF is the answer -- forecast, bridge,
+sensitivity, driver ranking -- and revalues as the Baseline is edited.
 
-Neither page does arithmetic. Every figure is rendered here from
-``dcf_engine.run_model`` and ``dcf_engine.sensitivity_grid``, so the recursion
-exists once in Python and once in the workbook's formulas, and a page cannot
-disagree with the engine that wrote it.
+Every figure is first rendered here from ``dcf_engine``, so the page shows the
+engine's numbers before any script runs. The revaluing is done by ``page.js``, a
+port of the engine; it is held to the engine by tests/test_page_js.py and by a
+check the page runs on itself against the figures written into it.
 
-A shipped page carries no script. The live-reload poller is injected only when
-``live=True``, which is the watch loop, never the artifact you send someone.
+The live-reload poller is injected only when ``live=True``, which is the watch
+loop, never the artifact you send someone.
 
-No network references of any kind -- they have to open in a lab container.
+No network references of any kind -- it has to open in a lab container.
 """
 
+import hashlib
 import html
+import json
 import os
+import re
 
 from dcf_engine import (N_EXPLICIT, PERPETUITY_YEAR, TRANSITION_YEAR,
                         driver_ranking, run_model, sensitivity_axes,
@@ -26,8 +28,8 @@ from dcf_engine import (N_EXPLICIT, PERPETUITY_YEAR, TRANSITION_YEAR,
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 STYLES = os.path.join(HERE, "styles.css")
-ASSUMPTIONS_TEMPLATE = os.path.join(HERE, "page_assumptions.html")
-VALUATION_TEMPLATE = os.path.join(HERE, "page_valuation.html")
+TEMPLATE = os.path.join(HERE, "page.html")
+SCRIPT = os.path.join(HERE, "page.js")
 
 #: Injected only in watch mode. It asks the server whether the file it is
 #: looking at has changed, and reloads if so -- no arithmetic, and absent from
@@ -141,41 +143,73 @@ def _history_series(bundle, row):
 # tables
 # --------------------------------------------------------------------------
 
+UNIT = {"pct": "%", "mult": "x"}
+
+
+def _shown(value, unit):
+    """What an input box shows: percent drivers in percent, turnovers as
+    multiples, at display precision unless the number carries more."""
+    x = value * 100.0 if unit == "%" else value
+    exact = round(x, 4)
+    if unit == "n":
+        return f"{exact:g}"
+    plain = f"{x:.{2 if unit == 'x' else 1}f}"
+    return plain if float(plain) == exact else f"{exact:g}"
+
+
+def _input(path, unit, label, value, col=None):
+    col_attr = "" if col is None else f" data-col='{col}'"
+    return (f"<input inputmode='decimal' data-path='{path}' data-unit='{unit}'"
+            f"{col_attr} aria-label='{html.escape(label, quote=True)}'"
+            f" value='{_shown(value, unit)}'>")
+
+
 def _inputs_table(bundle):
+    """The Baseline grid: history shaded, every forecast cell an input."""
     years = ((bundle.get("history") or {}).get("years") or [])[-5:]
     span = len(years) + N_EXPLICIT + 2
+    heads = [f"Year {t}" for t in range(1, N_EXPLICIT + 1)] + ["Terminal"]
 
     out = ["<table><thead><tr><th>Assumption</th>"]
     out += [f"<th>{esc(y)}</th>" for y in years]
-    out += [f"<th class='fc'>Year {t}</th>" for t in range(1, N_EXPLICIT + 1)]
-    out.append("<th class='fc'>Terminal</th></tr></thead><tbody>")
+    out += [f"<th class='fc'>{h}</th>" for h in heads]
+    out.append("</tr></thead><tbody>")
 
     for row in _input_rows(bundle):
         if row[0] == "group":
             out.append(f"<tr class='group'><td colspan='{span}'>{esc(row[1])}</td></tr>")
             continue
         key, label, kind = row[0], row[1], row[2]
+        unit = UNIT[kind]
+        path = "assumptions." + (f"{row[3]}.{key}" if len(row) > 3 else key)
         history, spec = _history_series(bundle, row), _spec(bundle, row)
         out.append(f"<tr><td>{esc(label)}</td>")
         for year in years:
             value = history.get(year, history.get(str(year)))
             out.append(f"<td class='hist'>{fmt(value, kind)}</td>")
-        for t in range(N_EXPLICIT):
-            out.append(f"<td class='fc'>{fmt(spec['explicit'][t], kind)}</td>")
-        out.append(f"<td class='fc'>{fmt(spec['terminal'], kind)}</td></tr>")
+        values = list(spec["explicit"]) + [spec["terminal"]]
+        for c, value in enumerate(values):
+            out.append(f"<td class='fc'>{_input(path, unit, f'{label}, {heads[c]}', value, c)}"
+                       f"<span class='u'>{'%' if unit == '%' else '×'}</span></td>")
+        out.append("</tr>")
 
     return "".join(out) + "</tbody></table>"
 
 
 def _rates_block(bundle):
+    """The single-valued inputs, editable, and terminal growth read off the grid."""
     rates, meta, base = bundle["rates"], bundle["meta"], bundle["base"]
-    parts = [
-        f"WACC <b>{fmt(rates['wacc'], 'pct')}</b>",
-        f"terminal growth <b>{fmt(bundle['assumptions']['sales_growth']['terminal'], 'pct')}</b>",
-        f"NOL limitation <b>{fmt(rates.get('nol_limitation', 0.80), 'pct')}</b>",
-        f"opening NOL <b>{fmt(float(base.get('nol') or 0.0), 'num')}</b>",
-        f"diluted shares <b>{fmt(meta.get('diluted_shares'), 'num')}</b>",
+    fields = [
+        ("WACC", "rates.wacc", "%", rates["wacc"]),
+        ("NOL limitation", "rates.nol_limitation", "%", rates.get("nol_limitation", 0.80)),
+        ("opening NOL", "base.nol", "n", float(base.get("nol") or 0.0)),
+        ("diluted shares", "meta.diluted_shares", "n", meta.get("diluted_shares") or 0.0),
     ]
+    parts = [f"{label} {_input(path, unit, label, value)}"
+             + ("<span class='u'>%</span>" if unit == "%" else "")
+             for label, path, unit, value in fields]
+    growth = fmt(bundle["assumptions"]["sales_growth"]["terminal"], "pct")
+    parts.append(f"terminal growth <b id='tg'>{growth}</b> (the terminal sales growth)")
     return "<p class='rates'>" + " &nbsp;·&nbsp; ".join(parts) + "</p>"
 
 
@@ -359,17 +393,15 @@ def _guidance(bundle, ranked=None):
 
 
 def _warnings(result):
-    if not result["warnings"]:
-        return ""
-    items = "".join(f"<li>{esc(w)}</li>" for w in result["warnings"])
-    return f"<ul class='warnings'>{items}</ul>"
+    return "".join(f"<li>{esc(w)}</li>" for w in result["warnings"])
 
 
 def _history_notes(bundle):
     notes = (bundle.get("history") or {}).get("notes") or []
     if not notes:
-        return "<p class='note'>The history raised nothing worth flagging.</p>"
-    return "".join(f"<p class='note body'>{esc(n)}</p>" for n in notes)
+        return ""
+    return "<h2>What the history showed</h2>" + "".join(
+        f"<p class='note body'>{esc(n)}</p>" for n in notes)
 
 
 # --------------------------------------------------------------------------
@@ -396,14 +428,14 @@ def _header_bits(bundle):
 
 
 def _render(template_path, tokens):
+    """Fill the template's tokens in one pass, so nothing substituted in --
+    a quote, a company name, the script -- is ever itself scanned for tokens."""
     with open(template_path, encoding="utf-8") as fh:
         page = fh.read()
-    for token, value in tokens.items():
-        page = page.replace(token, value)
-    leftover = [t for t in page.split("__") if t.isupper() and t.isidentifier()]
-    if leftover:
-        raise RuntimeError(f"template tokens left unfilled: {sorted(set(leftover))}")
-    return page
+    missing = sorted(set(re.findall(r"__([A-Z_]+)__", page)) - {t.strip("_") for t in tokens})
+    if missing:
+        raise RuntimeError(f"template tokens left unfilled: {missing}")
+    return re.sub(r"__([A-Z_]+)__", lambda m: tokens[f"__{m.group(1)}__"], page)
 
 
 def _write(page, out_path):
@@ -412,71 +444,83 @@ def _write(page, out_path):
     return out_path
 
 
-def build_assumptions(bundle, out_path, valuation_href="valuation.html", live=False):
-    """The advisory document. Shows no valuation, by design."""
-    company, subtitle = _header_bits(bundle)
+def _page_data(bundle, result):
+    """What page.js needs: the numbers, and the engine's answer to check against."""
+    a = bundle["assumptions"]
+
+    def numbers(spec):
+        return {"explicit": list(spec["explicit"]), "terminal": spec["terminal"]}
+
+    assumptions = {name: numbers(a[name]) for name in
+                   ("sales_growth", "ebitda_margin", "sales_to_net_ppe",
+                    "depreciation_rate", "cash_tax_rate")}
+    for side in ("operating_assets", "operating_liabilities"):
+        assumptions[side] = {k: numbers(v) for k, v in a[side].items()}
+
+    model = {
+        "base": bundle["base"],
+        "assumptions": assumptions,
+        "rates": {"wacc": bundle["rates"]["wacc"],
+                  "nol_limitation": bundle["rates"].get("nol_limitation", 0.80)},
+        "meta": {"diluted_shares": bundle["meta"].get("diluted_shares"),
+                 "units": bundle["meta"].get("units", "")},
+    }
+    digest = hashlib.sha1(json.dumps(model, sort_keys=True).encode()).hexdigest()[:12]
+    slug = (bundle["meta"].get("ticker") or "company").lower()
+    return {
+        "bundle": model,
+        "store": f"dcf-{slug}-{digest}",
+        "check": {"ev_ops": result["ev_ops"], "equity_value": result["equity_value"],
+                  "value_per_share": result["value_per_share"],
+                  "fcf": [r["fcf"] for r in result["schedule"]]},
+    }
+
+
+def _json_for_script(data):
+    # Inside <script>, "</" would end the element early.
+    return json.dumps(data).replace("</", "<\\/")
+
+
+def build_page(bundle, out_path, live=False):
+    """The one page: Line items, Forecasts, Baseline and DCF tabs."""
+    result = run_model(bundle)
     ranked = _ranking(bundle)
-    page = _render(ASSUMPTIONS_TEMPLATE, {
+    company, subtitle = _header_bits(bundle)
+    meta = bundle["meta"]
+    with open(SCRIPT, encoding="utf-8") as fh:
+        script = fh.read()
+    page = _render(TEMPLATE, {
         "__STYLES__": _styles(),
-        "__TITLE__": esc(f"{bundle['meta'].get('company', 'Company')} "
-                         f"— choosing the assumptions"),
+        "__TITLE__": esc(f"{meta.get('ticker') or meta.get('company', 'Company')} Valuation"),
         "__COMPANY__": esc(company),
         "__SUBTITLE__": esc(subtitle),
-        "__VALUATION_HREF__": esc(valuation_href),
-        "__INPUTS__": _inputs_table(bundle),
-        "__RATES__": _rates_block(bundle),
-        "__RANKING__": _ranking_table(bundle, ranked),
+        "__CLASSIFICATION__": _classification_table(bundle),
         "__GUIDANCE__": _guidance(bundle, ranked),
         "__HISTORY_NOTES__": _history_notes(bundle),
-        "__WACC_NOTE__": esc(bundle["rates"].get("wacc_derivation")
-                             or "No derivation was recorded for the discount rate."),
-        "__CLASSIFICATION__": _classification_table(bundle),
-        "__LIVE__": LIVE_RELOAD if live else "",
-    })
-    return _write(page, out_path)
-
-
-def build_valuation(bundle, out_path, assumptions_href="assumptions.html",
-                    csv_name="assumptions.csv", live=False):
-    """The answer, with a link back to the argument."""
-    result = run_model(bundle)
-    company, subtitle = _header_bits(bundle)
-    page = _render(VALUATION_TEMPLATE, {
-        "__STYLES__": _styles(),
-        "__TITLE__": esc(f"{bundle['meta'].get('company', 'Company')} "
-                         f"— two-stage valuation"),
-        "__COMPANY__": esc(company),
-        "__SUBTITLE__": esc(
-            subtitle + " A comparison with today's market price is a comparison "
-            "across that gap."),
-        "__ASSUMPTIONS_HREF__": esc(assumptions_href),
-        "__CSV_NAME__": esc(csv_name),
+        "__BASELINE__": _inputs_table(bundle),
+        "__RATES__": _rates_block(bundle),
         "__WARNINGS__": _warnings(result),
         "__EV__": fmt(result["ev_ops"], "num"),
         "__EQUITY__": fmt(result["equity_value"], "num"),
         "__PER_SHARE__": fmt(result["value_per_share"], "share"),
-        "__INPUTS__": _inputs_table(bundle),
-        "__RATES__": _rates_block(bundle),
         "__SCHEDULE__": _schedule_table(result),
         "__BRIDGE__": _bridge_table(bundle, result),
         "__SENSITIVITY__": _sensitivity_table(bundle),
+        "__RANKING__": _ranking_table(bundle, ranked),
         "__WACC_NOTE__": esc(bundle["rates"].get("wacc_derivation")
                              or "No derivation was recorded for the discount rate."),
+        "__DATA__": _json_for_script(_page_data(bundle, result)),
+        "__SCRIPT__": script,
         "__LIVE__": LIVE_RELOAD if live else "",
     })
     return _write(page, out_path)
 
 
-def build_pages(bundle, out_dir, slug=None, live=False, csv_name="assumptions.csv"):
-    """Both pages, cross-linked. Returns ``(assumptions_path, valuation_path)``."""
+def build_pages(bundle, out_dir, slug=None, live=False):
+    """Write ``<slug>.html`` into ``out_dir`` and return its path."""
     os.makedirs(out_dir, exist_ok=True)
     slug = slug or (bundle["meta"].get("ticker") or "company").lower()
-    names = (f"{slug}-assumptions.html", f"{slug}-valuation.html")
-    paths = [os.path.join(out_dir, n) for n in names]
-    build_assumptions(bundle, paths[0], valuation_href=names[1], live=live)
-    build_valuation(bundle, paths[1], assumptions_href=names[0],
-                    csv_name=csv_name, live=live)
-    return tuple(paths)
+    return build_page(bundle, os.path.join(out_dir, f"{slug}.html"), live=live)
 
 
 if __name__ == "__main__":
@@ -494,7 +538,7 @@ if __name__ == "__main__":
                     help="inject the reload poller (watch loop only, never a "
                          "page you send someone)")
     ap.add_argument("--open", dest="open_page", action="store_true",
-                    help="open the assumptions page when it is written")
+                    help="open the page when it is written")
     ap.add_argument("--port", type=int, default=8791,
                     help="serve.py's port, so --open uses the URL that "
                          "live-reloads rather than a file:// path")
@@ -505,11 +549,9 @@ if __name__ == "__main__":
     if args.csv:
         bundle = apply_assumptions_csv(bundle, args.csv)
 
-    written = build_pages(bundle, args.out_dir, slug=args.slug, live=args.live,
-                          csv_name=os.path.basename(args.csv or "assumptions.csv"))
-    for path in written:
-        print(path)
+    written = build_pages(bundle, args.out_dir, slug=args.slug, live=args.live)
+    print(written)
 
     if args.open_page:
         from dcf_open import open_page
-        open_page(written[0], port=args.port)
+        open_page(written, port=args.port)

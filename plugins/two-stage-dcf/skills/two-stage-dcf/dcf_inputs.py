@@ -1,8 +1,8 @@
-"""Find the staged inputs, from a folder or from filenames.
+"""Find the inputs, from a folder or from filenames.
 
-The skill fetches nothing. You point it at what you already have, and this
-reports what it found and what it did not, so the gaps are visible before any
-number is computed rather than after.
+The folder is either one ``dcf_fetch.py`` wrote or one the user staged by hand.
+This reports what it found and what it did not, so the gaps are visible before
+any number is computed rather than after.
 
 Two ways in, and they do the same thing:
 
@@ -120,8 +120,9 @@ def describe(found):
         lines.append("  not found:    " + ", ".join(found["missing"]))
     if not found["sufficient"]:
         lines.append("")
-        lines.append("Without statements there is nothing to value. Point me at a "
-                     "folder holding a financials workbook, or name the file.")
+        lines.append("Without statements there is nothing to value. Fetch them "
+                     "with dcf_fetch.py, point me at a folder holding a financials "
+                     "workbook, or name the file.")
     elif "transcripts" in found["missing"] and "filings" in found["missing"]:
         lines.append("")
         lines.append("No text at all, so the forecast will rest on history alone. "

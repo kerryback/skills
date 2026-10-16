@@ -1,7 +1,7 @@
 # dcf
 
-Two-stage enterprise valuation from staged financial statements and company
-text.
+Two-stage enterprise valuation from a company's financial statements and its
+text, fetched for a ticker or read from a folder.
 
 Five explicit forecast years on sales growth, EBITDA margin, a sales-to-net-PP&E
 turnover on next year's sales, a depreciation rate, and ratios of each operating
@@ -20,25 +20,32 @@ computes the historical ratios with a script, reads the MD&A, risk factors,
 transcripts and press releases for evidence on each driver, proposes assumptions
 and discusses them, then writes:
 
-- `<slug>-assumptions.html`, the argument: the suggested numbers beside the
-  history that informed them, then a section per driver on how to choose it with
-  the quoted evidence, plus the classification table. It shows no valuation, so
-  reading it does not anchor you to an answer.
-- `<slug>-valuation.html`, the answer: assumptions in force, forecast, bridge,
-  sensitivity, warnings, and a link back.
+- `<slug>.html`, one self-contained page with four tabs: Line items (the
+  classification), Forecasts (a section per driver with the quoted evidence),
+  Baseline (the suggested numbers beside the history, every forecast cell
+  editable), and DCF (the forecast, bridge, sensitivity grid and driver
+  ranking, which revalue in the browser as the Baseline is edited). The Baseline also shows the grid as `assumptions.csv`
+  text, ready to copy back.
 - `assumptions.csv`, the numbers and nothing else — the part that changes. Edit
   it and rebuild; everything slow-moving stays in `bundle.json`.
 - an Excel workbook whose every model cell is a live formula.
 
-Neither page carries a script or a network reference. `build_pages.py --live`
-adds a small reload poller for the edit-and-watch loop, served by `serve.py`;
-rebuild without the flag before sending anything to anyone.
+The page carries no network references. `build_pages.py --live` adds a small
+reload poller for the edit-and-watch loop, served by `serve.py`; rebuild without
+the flag before sending it to anyone. The page and the workbook are separate
+deliverables and do not link to each other.
 
-The recursion exists twice — Python and Excel formulas — so the workbook carries
-the Python engine's base-case figures on a Check sheet beside formulas that
-resolve to FAIL and turn red. The HTML does no arithmetic, so it cannot drift.
+The recursion exists three times -- Python, Excel formulas, and the page's
+JavaScript -- and each is held to the Python engine. The workbook carries the
+engine's base-case figures on a Check sheet beside formulas that resolve to FAIL
+and turn red; the page re-values the suggested numbers on load and warns if it
+disagrees with the figures the engine wrote into it; and `tests/test_page_js.py`
+runs the JavaScript under node against the engine.
 
-It fetches nothing. Point it at a folder that already holds the statements.
+Give it a ticker and `dcf_fetch.py` gets the inputs: the statements and 10-Ks
+from SEC EDGAR, earnings press releases from 8-K filings, and call transcripts
+from the Motley Fool. EDGAR needs a contact name and email (`--contact` or
+`SEC_USER_AGENT`). Or point it at a folder that already holds them.
 
 ## Install
 
@@ -50,7 +57,7 @@ It fetches nothing. Point it at a folder that already holds the statements.
 ## Tests
 
 ```
-cd skills/dcf && python -m pytest tests/
+cd skills/two-stage-dcf && python -m pytest tests/
 ```
 
 The workbook recalculation test needs LibreOffice; it skips cleanly without it,

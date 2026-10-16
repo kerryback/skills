@@ -1,7 +1,7 @@
 """Read a staged financial statement into a normalised dict.
 
-The skill does no network work. Statements are staged by the user, and they
-arrive in two shapes we actually see:
+This module does no network work; ``dcf_fetch.py`` does that. Statements
+arrive in two shapes:
 
     ,2025-12-31,2024-12-31          a yfinance-style CSV, newest first
     Cash,22.9,14.8
